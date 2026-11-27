@@ -3,11 +3,13 @@ name=Dados do IBGE
 qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 description=Automates downloading, joining, and mapping IBGE Brazilian Census municipal data by state (UF).
-version=0.2.0
+version=0.2.1
 author=Leandro França (IFPB)
 email=leandro.franca@ifpb.edu.br
 
 about=This Processing plugin fetches official municipal boundaries and Censo Demográfico 2022 socioeconomic and housing infrastructure tables from IBGE servers, performs attribute joins by CD_MUN, computes inequality and basic sanitation indicators, applies graduated symbology, and generates optional HTML statistical summary reports.
+    
+    Requirements: Requires Python libraries 'pandas' and 'openpyxl'. On Linux (Debian/Ubuntu), install via: sudo apt install python3-pandas python3-openpyxl (or pip install pandas openpyxl).
 
 tracker=https://github.com/leandrofranca-ifpb/ibge-dados-qgis/issues
 repository=https://github.com/leandrofranca-ifpb/ibge-dados-qgis
