@@ -9,14 +9,14 @@ import pandas as pd
 
 from .rede_ibge import baixar_e_validar_zip, obter_dados_ibge, url_oficial_ibge
 
-from qgis.PyQt.QtCore import QCoreApplication, QVariant
+from qgis.PyQt.QtCore import QCoreApplication, QMetaType
 from qgis.PyQt.QtGui import QFont, QColor, QIcon, QPixmap, QPainter, QLinearGradient
 from qgis.core import (
     QgsVectorLayer,
     QgsField,
     QgsFields,
     QgsFeature,
-    QgsWkbTypes,
+    Qgis,
     QgsGraduatedSymbolRenderer,
     QgsClassificationJenks,
     QgsClassificationQuantile,
@@ -26,8 +26,8 @@ from qgis.core import (
     QgsTextFormat,
     QgsTextBufferSettings,
     QgsVectorLayerSimpleLabeling,
-    QgsProcessing,
     QgsProcessingAlgorithm,
+    QgsProcessing,
     QgsProcessingParameterEnum,
     QgsProcessingParameterNumber,
     QgsProcessingParameterBoolean,
@@ -232,14 +232,14 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterEnum(self.INPUT_UF, self.tr("Unidade da Federação (Estado)"), options=opcoes_uf, defaultValue=4))
         self.addParameter(QgsProcessingParameterEnum(self.INPUT_INDICADOR, self.tr("Indicador para Simbologia Temática"), options=[d for _, d in self.INDICADORES], defaultValue=0))
         self.addParameter(QgsProcessingParameterEnum(self.INPUT_METODO, self.tr("Método de Classificação das Classes"), options=self.METODOS_CLASSIFICACAO, defaultValue=0))
-        self.addParameter(QgsProcessingParameterNumber(self.INPUT_CLASSES, self.tr("Número de Classes"), type=QgsProcessingParameterNumber.Integer, defaultValue=5, minValue=2, maxValue=12))
+        self.addParameter(QgsProcessingParameterNumber(self.INPUT_CLASSES, self.tr("Número de Classes"), type=QgsProcessingParameterNumber.Type.Integer, defaultValue=5, minValue=2, maxValue=12))
 
         param_cores = QgsProcessingParameterEnum(self.INPUT_COLOR_RAMP, self.tr("Escala de Cores"), options=[r for _, r in self.ESCALAS_CORES], defaultValue=0)
         param_cores.setMetadata({"widget_wrapper": {"icons": [self._criar_icone_gradiente(n) for n, _ in self.ESCALAS_CORES]}})
         self.addParameter(param_cores)
 
         self.addParameter(QgsProcessingParameterBoolean(self.INPUT_INVERTER_CORES, self.tr("Inverter escala de cores"), defaultValue=False))
-        self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, self.tr("Camada de Municípios com Indicadores de Saneamento"), type=QgsProcessing.TypeVectorPolygon))
+        self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, self.tr("Camada de Municípios com Indicadores de Saneamento"), type=QgsProcessing.SourceType.TypeVectorPolygon))
         self.addParameter(QgsProcessingParameterFileDestination(self.OUTPUT_HTML, self.tr("Relatório Estatístico de Saneamento (HTML)"), fileFilter="Arquivos HTML (*.html)", optional=True))
 
     def _descobrir_urls_domicilios_ibge(self, feedback):
@@ -528,19 +528,19 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
             campos_saida.append(campo_orig)
 
         novos_campos = [
-            QgsField("DOM_OCUP", QVariant.Int),
-            QgsField("AGUA_RED_P", QVariant.Double),
-            QgsField("ESG_ADEQ_P", QVariant.Double),
-            QgsField("LIXO_COL_P", QVariant.Double),
-            QgsField("BANH_EXC_P", QVariant.Double),
-            QgsField("IND_SAN_AD", QVariant.Double),
-            QgsField("DEF_SAN_PC", QVariant.Double),
-            QgsField("DIF_UF_PP", QVariant.Double),
+            QgsField("DOM_OCUP", QMetaType.Type.Int),
+            QgsField("AGUA_RED_P", QMetaType.Type.Double),
+            QgsField("ESG_ADEQ_P", QMetaType.Type.Double),
+            QgsField("LIXO_COL_P", QMetaType.Type.Double),
+            QgsField("BANH_EXC_P", QMetaType.Type.Double),
+            QgsField("IND_SAN_AD", QMetaType.Type.Double),
+            QgsField("DEF_SAN_PC", QMetaType.Type.Double),
+            QgsField("DIF_UF_PP", QMetaType.Type.Double),
         ]
         for nc in novos_campos:
             campos_saida.append(nc)
 
-        (sink, dest_id) = self.parameterAsSink(parameters, self.OUTPUT, context, campos_saida, QgsWkbTypes.MultiPolygon, camada_shp.crs())
+        (sink, dest_id) = self.parameterAsSink(parameters, self.OUTPUT, context, campos_saida, Qgis.WkbType.MultiPolygon, camada_shp.crs())
         if sink is None:
             raise QgsProcessingException(self.invalidSinkError(parameters, self.OUTPUT))
 
