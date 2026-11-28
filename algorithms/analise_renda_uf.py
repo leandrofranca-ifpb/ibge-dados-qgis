@@ -7,14 +7,14 @@ import pandas as pd
 
 from .rede_ibge import baixar_e_validar_zip
 
-from qgis.PyQt.QtCore import QCoreApplication, QVariant
+from qgis.PyQt.QtCore import QCoreApplication, QMetaType
 from qgis.PyQt.QtGui import QFont, QColor, QIcon, QPixmap, QPainter, QLinearGradient
 from qgis.core import (
     QgsVectorLayer,
     QgsField,
     QgsFields,
     QgsFeature,
-    QgsWkbTypes,
+    Qgis,
     QgsGraduatedSymbolRenderer,
     QgsClassificationJenks,
     QgsClassificationQuantile,
@@ -24,8 +24,8 @@ from qgis.core import (
     QgsTextFormat,
     QgsTextBufferSettings,
     QgsVectorLayerSimpleLabeling,
-    QgsProcessing,
     QgsProcessingAlgorithm,
+    QgsProcessing,
     QgsProcessingParameterEnum,
     QgsProcessingParameterNumber,
     QgsProcessingParameterBoolean,
@@ -261,14 +261,14 @@ class AnaliseCompletaRendaIBGEAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterEnum(self.INPUT_UF, self.tr("Unidade da Federação (Estado)"), options=opcoes_uf, defaultValue=4))
         self.addParameter(QgsProcessingParameterEnum(self.INPUT_INDICADOR, self.tr("Indicador para Simbologia Temática"), options=[d for _, d in self.INDICADORES], defaultValue=0))
         self.addParameter(QgsProcessingParameterEnum(self.INPUT_METODO, self.tr("Método de Classificação das Classes"), options=self.METODOS_CLASSIFICACAO, defaultValue=0))
-        self.addParameter(QgsProcessingParameterNumber(self.INPUT_CLASSES, self.tr("Número de Classes"), type=QgsProcessingParameterNumber.Integer, defaultValue=5, minValue=2, maxValue=12))
+        self.addParameter(QgsProcessingParameterNumber(self.INPUT_CLASSES, self.tr("Número de Classes"), type=QgsProcessingParameterNumber.Type.Integer, defaultValue=5, minValue=2, maxValue=12))
 
         param_cores = QgsProcessingParameterEnum(self.INPUT_COLOR_RAMP, self.tr("Escala de Cores"), options=[r for _, r in self.ESCALAS_CORES], defaultValue=0)
         param_cores.setMetadata({"widget_wrapper": {"icons": [self._criar_icone_gradiente(n) for n, _ in self.ESCALAS_CORES]}})
         self.addParameter(param_cores)
 
         self.addParameter(QgsProcessingParameterBoolean(self.INPUT_INVERTER_CORES, self.tr("Inverter escala de cores"), defaultValue=False))
-        self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, self.tr("Camada de Municípios com Indicadores de Renda"), type=QgsProcessing.TypeVectorPolygon))
+        self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, self.tr("Camada de Municípios com Indicadores de Renda"), type=QgsProcessing.SourceType.TypeVectorPolygon))
         self.addParameter(QgsProcessingParameterFileDestination(self.OUTPUT_HTML, self.tr("Relatório Estatístico (HTML)"), fileFilter="Arquivos HTML (*.html)", optional=True))
 
     def gerar_relatorio_html(self, caminho_html, sigla_uf, nome_uf, df_analise, media_uf):
@@ -443,21 +443,21 @@ class AnaliseCompletaRendaIBGEAlgorithm(QgsProcessingAlgorithm):
             campos_saida.append(campo_orig)
 
         novos_campos = [
-            QgsField("RESP_TOT", QVariant.Int),
-            QgsField("MORADORES", QVariant.Int),
-            QgsField("REND_MED_R", QVariant.Double),
-            QgsField("REND_MEDN", QVariant.Double),
-            QgsField("REND_HAB", QVariant.Double),
-            QgsField("ASSIMETRIA", QVariant.Double),
-            QgsField("CV_RENDA", QVariant.Double),
-            QgsField("MOR_DOM", QVariant.Double),
-            QgsField("DIF_UF_PCT", QVariant.Double),
-            QgsField("MASSA_KM2", QVariant.Double),
+            QgsField("RESP_TOT", QMetaType.Type.Int),
+            QgsField("MORADORES", QMetaType.Type.Int),
+            QgsField("REND_MED_R", QMetaType.Type.Double),
+            QgsField("REND_MEDN", QMetaType.Type.Double),
+            QgsField("REND_HAB", QMetaType.Type.Double),
+            QgsField("ASSIMETRIA", QMetaType.Type.Double),
+            QgsField("CV_RENDA", QMetaType.Type.Double),
+            QgsField("MOR_DOM", QMetaType.Type.Double),
+            QgsField("DIF_UF_PCT", QMetaType.Type.Double),
+            QgsField("MASSA_KM2", QMetaType.Type.Double),
         ]
         for nc in novos_campos:
             campos_saida.append(nc)
 
-        (sink, dest_id) = self.parameterAsSink(parameters, self.OUTPUT, context, campos_saida, QgsWkbTypes.MultiPolygon, camada_shp.crs())
+        (sink, dest_id) = self.parameterAsSink(parameters, self.OUTPUT, context, campos_saida, Qgis.WkbType.MultiPolygon, camada_shp.crs())
         if sink is None:
             raise QgsProcessingException(self.invalidSinkError(parameters, self.OUTPUT))
 
