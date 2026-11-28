@@ -14,7 +14,7 @@ about=This Processing plugin fetches official municipal boundaries and Censo Dem
 
 tracker=https://github.com/leandrofranca-ifpb/ibge-dados-qgis/issues
 repository=https://github.com/leandrofranca-ifpb/ibge-dados-qgis
-homepage=https://github.com/leandrofranca-ifpb/ibge-dados-qgis/wiki/Documenta%C3%A7%C3%A3o-do-plugin-Dados-do-IBGE
+homepage=https://github.com/leandrofranca-ifpb/ibge-dados-qgis/wiki/Documentacao-do-plugin-Dados-do-IBGE
 
 hasProcessingProvider=yes
 tags=ibge, censo, brasil, municipios, renda, saneamento, domicilios, socioeconomico, processing
