@@ -30,7 +30,7 @@ def obter_dados_ibge(url, timeout, feedback):
 
         pedido = QNetworkRequest(endereco)
         pedido.setAttribute(
-            QNetworkRequest.RedirectPolicyAttribute, QNetworkRequest.ManualRedirectPolicy
+            QNetworkRequest.Attribute.RedirectPolicyAttribute, QNetworkRequest.RedirectPolicy.ManualRedirectPolicy
         )
         pedido.setRawHeader(b"User-Agent", b"QGIS Plugin Dados IBGE")
         resposta = QgsNetworkAccessManager.instance().get(pedido)
@@ -49,9 +49,9 @@ def obter_dados_ibge(url, timeout, feedback):
             if feedback.isCanceled():
                 return None
 
-            status = resposta.attribute(QNetworkRequest.HttpStatusCodeAttribute)
-            destino = resposta.attribute(QNetworkRequest.RedirectionTargetAttribute)
-            if resposta.error() != QNetworkReply.NoError:
+            status = resposta.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
+            destino = resposta.attribute(QNetworkRequest.Attribute.RedirectionTargetAttribute)
+            if resposta.error() != QNetworkReply.NetworkError.NoError:
                 raise QgsProcessingException(
                     f"Falha ao acessar {endereco.toString()}: {resposta.errorString()}"
                 )
