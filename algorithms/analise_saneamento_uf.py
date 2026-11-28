@@ -5,6 +5,7 @@ import glob
 import zipfile
 import tempfile
 import urllib.request
+from urllib.parse import urljoin, unquote
 import pandas as pd
 
 from qgis.PyQt.QtCore import QCoreApplication, QVariant
@@ -95,7 +96,7 @@ class EstilizadorCamadaSaneamentoPostProcessor(QgsProcessingLayerPostProcessorIn
 class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
     """
     Algoritmo de Processamento para download automático da malha municipal (2022)
-    e da tabela de Características dos Domicílios do Censo 2022 (IBGE),
+    e das tabelas de Características dos Domicílios (Partes 1 e 2) do Censo 2022 (IBGE),
     calculando indicadores de abastecimento de água, esgotamento sanitário,
     coleta de lixo, banheiro exclusivo e déficit de saneamento básico.
     """
@@ -179,8 +180,8 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
 
     def shortHelpString(self):
         return self.tr(
-            "Baixa automaticamente a malha municipal (2022) e a tabela de Características dos Domicílios "
-            "do Censo 2022 (IBGE) para a UF selecionada, calculando percentuais de abastecimento de água, "
+            "Baixa automaticamente a malha municipal (2022) e as tabelas de Características dos Domicílios "
+            "(Partes 1 e 2) do Censo 2022 (IBGE) para a UF selecionada, calculando percentuais de abastecimento de água, "
             "esgotamento sanitário, coleta de lixo, banheiro exclusivo e o Índice Geral de Saneamento Adequado."
         )
 
@@ -215,25 +216,51 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, self.tr("Camada de Municípios com Indicadores de Saneamento"), type=QgsProcessing.TypeVectorPolygon))
         self.addParameter(QgsProcessingParameterFileDestination(self.OUTPUT_HTML, self.tr("Relatório Estatístico de Saneamento (HTML)"), fileFilter="Arquivos HTML (*.html)", optional=True))
 
-    def _descobrir_url_domicilios_ibge(self, feedback):
+    def _descobrir_urls_domicilios_ibge(self, feedback):
         """
-        Consulta o índice do diretório oficial do IBGE para localizar o nome exato
-        do arquivo ZIP de Características dos Domicílios por Município (.xlsx).
+        Consulta o índice do diretório oficial do IBGE para localizar dinamicamente
+        os arquivos ZIP de Características dos Domicílios Parte 1 (total de domicílios V00001)
+        e Parte 2 (água V00111, esgoto V00309/V00310, lixo V00397 e banheiro V00494).
         """
         base_url = "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/Agregados_por_Municipio_xlsx/"
         req = urllib.request.Request(base_url, headers={"User-Agent": "Mozilla/5.0 (QGIS Plugin Dados IBGE)"})
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
                 html_dir = resp.read().decode("utf-8", errors="ignore")
-            matches = re.findall(r'href="(Agregados_por_municipio_caracteristicas_domicilios_[^"]+\.zip)"', html_dir, re.IGNORECASE)
-            if matches:
-                nome_zip = sorted(matches)[-1]
-                return base_url + nome_zip, nome_zip
-        except Exception as e:
-            feedback.pushWarning(f"Aviso ao listar diretório FTP do IBGE ({e}); tentando padrão conhecido...")
 
-        nome_fallback = "Agregados_por_municipio_caracteristicas_domicilios_BR_xlsx.zip"
-        return base_url + nome_fallback, nome_fallback
+            hrefs = re.findall(r'href\s*=\s*["\']([^"\']+\.zip)["\']', html_dir, re.IGNORECASE)
+            partes = {1: [], 2: []}
+            for h in hrefs:
+                nome_limpo = os.path.basename(unquote(h))
+                nome_lower = nome_limpo.lower()
+                if "caracteristicas_domicilio1" in nome_lower:
+                    partes[1].append((urljoin(base_url, h), nome_limpo))
+                elif "caracteristicas_domicilio2" in nome_lower:
+                    partes[2].append((urljoin(base_url, h), nome_limpo))
+
+            urls_selecionadas = []
+            for p in (1, 2):
+                if partes[p]:
+                    partes[p].sort(key=lambda x: x[1])
+                    urls_selecionadas.append(partes[p][-1])
+                else:
+                    nome_fb = (
+                        "Agregados_por_municipios_caracteristicas_domicilio1_BR_20261021.zip"
+                        if p == 1
+                        else "Agregados_por_municipios_caracteristicas_domicilio2_BR_20250417.zip"
+                    )
+                    urls_selecionadas.append((urljoin(base_url, nome_fb), nome_fb))
+
+            for _, nome_arq in urls_selecionadas:
+                feedback.pushInfo(f"Tabela identificada no servidor do IBGE: {nome_arq}")
+
+            return urls_selecionadas
+        except Exception as e:
+            feedback.pushWarning(f"Aviso ao listar diretório FTP ({str(e)}). Usando URLs diretas do IBGE...")
+            return [
+                (urljoin(base_url, "Agregados_por_municipios_caracteristicas_domicilio1_BR_20261021.zip"), "Agregados_por_municipios_caracteristicas_domicilio1_BR_20261021.zip"),
+                (urljoin(base_url, "Agregados_por_municipios_caracteristicas_domicilio2_BR_20250417.zip"), "Agregados_por_municipios_caracteristicas_domicilio2_BR_20250417.zip"),
+            ]
 
     def baixar_e_validar_zip(self, url, destino, feedback):
         nome_arq = os.path.basename(destino)
@@ -261,14 +288,26 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
 
     def _carregar_dataframe_domicilios(self, pasta_extraida, feedback):
         """
-        Lê o(s) arquivo(s) Excel de Características dos Domicílios extraídos do ZIP
-        e consolida as variáveis necessárias pelo código municipal CD_MUN.
+        Lê apenas as planilhas de Características dos Domicílios (Partes 1 e 2)
+        e consolida as variáveis necessárias pelo código municipal CD_MUN:
+        - Parte 1: V00001 (Domicílios Particulares Permanentes Ocupados)
+        - Parte 2: V00111 (Água rede geral), V00309 (Esgoto rede geral/pluvial),
+                   V00310 (Fossa séptica ligada à rede), V00397 (Lixo coletado),
+                   V00494 (Com banheiro de uso exclusivo com chuveiro e vaso sanitário)
         """
-        arquivos_xlsx = sorted(glob.glob(os.path.join(pasta_extraida, "*.xlsx")))
+        todos_xlsx = sorted(glob.glob(os.path.join(pasta_extraida, "**", "*.xlsx"), recursive=True))
+        arquivos_xlsx = [
+            p for p in todos_xlsx
+            if "caracteristicas_domicilio1" in os.path.basename(p).lower()
+            or "caracteristicas_domicilio2" in os.path.basename(p).lower()
+        ]
+        if not arquivos_xlsx:
+            arquivos_xlsx = todos_xlsx
+
         if not arquivos_xlsx:
             raise QgsProcessingException("Nenhum arquivo .xlsx encontrado após extração dos dados de domicílios.")
 
-        vars_alvo = {"V00001", "V00111", "V00238", "V00309", "V00397"}
+        vars_alvo = {"V00001", "V00111", "V00309", "V00310", "V00397", "V00494"}
         df_consolidado = None
 
         for arq in arquivos_xlsx:
@@ -283,16 +322,19 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
                 if not cols_encontradas:
                     continue
 
-                sub = df_aba[["CD_MUN"] + cols_encontradas].copy()
+                cols_leitura = ["CD_MUN"] + (["NM_MUN"] if "NM_MUN" in df_aba.columns else []) + cols_encontradas
+                sub = df_aba[cols_leitura].copy()
                 if df_consolidado is None:
                     df_consolidado = sub
                 else:
                     novas_cols = [c for c in cols_encontradas if c not in df_consolidado.columns]
+                    if "NM_MUN" in sub.columns and "NM_MUN" not in df_consolidado.columns:
+                        novas_cols = ["NM_MUN"] + novas_cols
                     if novas_cols:
                         df_consolidado = pd.merge(df_consolidado, sub[["CD_MUN"] + novas_cols], on="CD_MUN", how="outer")
 
-        if df_consolidado is None:
-            raise QgsProcessingException("Não foi possível localizar as colunas de saneamento (V00001..V00397) nas planilhas do IBGE.")
+        if df_consolidado is None or "V00001" not in df_consolidado.columns:
+            raise QgsProcessingException("Não foi possível localizar as colunas de saneamento (V00001, V00111, V00309, V00310, V00397, V00494) nas planilhas do IBGE.")
 
         return df_consolidado
 
@@ -341,7 +383,7 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
 </head>
 <body>
   <h1>Diagnóstico de Saneamento Básico e Domicílios — {nome_uf} ({sigla_uf})</h1>
-  <p>Fonte: IBGE — Censo Demográfico 2022 (Características dos Domicílios Particulares Permanentes Ocupados).</p>
+  <p>Fonte: IBGE — Censo Demográfico 2022 (Características dos Domicílios Particulares Permanentes Ocupados — Partes 1 e 2).</p>
   <div class="cards">
     <div class="card"><small>Municípios Analisados</small><strong>{total_mun}</strong></div>
     <div class="card"><small>Média Ponderada Estadual (Saneamento Adequado)</small><strong>{fmt_pct(media_san_uf)}</strong></div>
@@ -396,24 +438,28 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
         url_shp = f"https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_municipais/municipio_2022/UFs/{sigla_uf}/{nome_zip_shp}"
         caminho_zip_shp = os.path.join(pasta_cache, nome_zip_shp)
 
-        url_dom, nome_zip_dom = self._descobrir_url_domicilios_ibge(feedback)
-        caminho_zip_dom = os.path.join(pasta_cache, nome_zip_dom)
+        urls_dom = self._descobrir_urls_domicilios_ibge(feedback)
 
         feedback.setProgress(10)
         self.baixar_e_validar_zip(url_shp, caminho_zip_shp, feedback)
         if feedback.isCanceled():
             return {}
 
-        feedback.setProgress(25)
-        self.baixar_e_validar_zip(url_dom, caminho_zip_dom, feedback)
-        if feedback.isCanceled():
-            return {}
+        caminhos_zips_dom = []
+        for idx_z, (url_dom, nome_zip_dom) in enumerate(urls_dom):
+            feedback.setProgress(20 + idx_z * 10)
+            caminho_z = os.path.join(pasta_cache, nome_zip_dom)
+            self.baixar_e_validar_zip(url_dom, caminho_z, feedback)
+            caminhos_zips_dom.append(caminho_z)
+            if feedback.isCanceled():
+                return {}
 
         feedback.setProgress(40)
         with zipfile.ZipFile(caminho_zip_shp, "r") as z:
             z.extractall(pasta_extraida_shp)
-        with zipfile.ZipFile(caminho_zip_dom, "r") as z:
-            z.extractall(pasta_extraida_dom)
+        for caminho_z in caminhos_zips_dom:
+            with zipfile.ZipFile(caminho_z, "r") as z:
+                z.extractall(pasta_extraida_dom)
 
         caminho_shp = os.path.join(pasta_extraida_shp, f"{sigla_uf}_Municipios_2022.shp")
 
@@ -423,23 +469,21 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
         if df_uf.empty:
             raise QgsProcessingException(f"Nenhum dado de domicílios encontrado para a UF {sigla_uf} ({prefixo_ibge}).")
 
-        for col in ["V00001", "V00111", "V00238", "V00309", "V00397"]:
+        for col in ["V00001", "V00111", "V00309", "V00310", "V00397", "V00494"]:
             if col in df_uf.columns:
                 df_uf[col] = pd.to_numeric(df_uf[col].astype(str).str.replace(",", "."), errors="coerce")
             else:
-                df_uf[col] = pd.NA
+                df_uf[col] = 0.0
 
         dom_tot = df_uf["V00001"].replace(0, pd.NA)
         df_uf["AGUA_RED_P"] = ((df_uf["V00111"] / dom_tot) * 100).round(2)
-        df_uf["BANH_EXC_P"] = ((df_uf["V00238"] / dom_tot) * 100).round(2)
-        df_uf["ESG_ADEQ_P"] = ((df_uf["V00309"] / dom_tot) * 100).round(2)
+        df_uf["BANH_EXC_P"] = ((df_uf["V00494"] / dom_tot) * 100).round(2)
+        df_uf["ESG_ADEQ_P"] = (((df_uf["V00309"].fillna(0) + df_uf["V00310"].fillna(0)) / dom_tot) * 100).round(2)
         df_uf["LIXO_COL_P"] = ((df_uf["V00397"] / dom_tot) * 100).round(2)
 
-        # Índice Geral de Saneamento Adequado (média dos 3 pilares: Água, Esgoto e Lixo)
         df_uf["IND_SAN_AD"] = df_uf[["AGUA_RED_P", "ESG_ADEQ_P", "LIXO_COL_P"]].mean(axis=1).round(2)
         df_uf["DEF_SAN_PC"] = (100.0 - df_uf["IND_SAN_AD"]).round(2)
 
-        # Média ponderada estadual pelo total de domicílios ocupados
         soma_dom_uf = df_uf["V00001"].sum()
         media_san_uf = ((df_uf["IND_SAN_AD"] * df_uf["V00001"]).sum() / soma_dom_uf) if soma_dom_uf > 0 else 0.0
         df_uf["DIF_UF_PP"] = (df_uf["IND_SAN_AD"] - media_san_uf).round(2)
@@ -447,6 +491,13 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
         camada_shp = QgsVectorLayer(caminho_shp, "malha_ibge", "ogr")
         if not camada_shp.isValid():
             raise QgsProcessingException(f"Erro ao carregar shapefile: {caminho_shp}")
+
+        # Garante o mapeamento oficial de CD_MUN -> NM_MUN a partir da malha do IBGE
+        nomes_municipios = {}
+        for f_mun in camada_shp.getFeatures():
+            nomes_municipios[str(f_mun["CD_MUN"]).strip()] = str(f_mun["NM_MUN"]).strip()
+        if "NM_MUN" not in df_uf.columns:
+            df_uf["NM_MUN"] = df_uf["CD_MUN"].map(nomes_municipios).fillna(df_uf["CD_MUN"])
 
         dados_por_mun = {}
         for _, row in df_uf.iterrows():
