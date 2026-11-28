@@ -3,21 +3,25 @@ name=Dados do IBGE
 qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 description=Automates downloading, joining, and mapping IBGE Brazilian Census municipal data by state (UF).
-version=0.2.1
+version=0.1.0
 author=Leandro França (IFPB)
 email=leandro.franca@ifpb.edu.br
 
 about=This Processing plugin fetches official municipal boundaries and Censo Demográfico 2022 socioeconomic and housing infrastructure tables from IBGE servers, performs attribute joins by CD_MUN, computes inequality and basic sanitation indicators, applies graduated symbology, and generates optional HTML statistical summary reports.
     
-    Requirements: Requires Python libraries 'pandas' and 'openpyxl'. On Linux (Debian/Ubuntu), install via: sudo apt install python3-pandas python3-openpyxl (or pip install pandas openpyxl).
+    Requirements: Internet access to IBGE servers to download data. The Python environment used by QGIS must have pandas and openpyxl to read the census spreadsheets.
+    On Debian or Ubuntu with a system Python installation, use apt install python3-pandas python3-openpyxl. On Windows and other installations, follow the plugin documentation to install these libraries in the Python environment used by QGIS.
 
 tracker=https://github.com/leandrofranca-ifpb/ibge-dados-qgis/issues
 repository=https://github.com/leandrofranca-ifpb/ibge-dados-qgis
-homepage=https://github.com/leandrofranca-ifpb/ibge-dados-qgis
+homepage=https://github.com/leandrofranca-ifpb/ibge-dados-qgis/wiki/Documenta%C3%A7%C3%A3o-do-plugin-Dados-do-IBGE
 
 hasProcessingProvider=yes
-category=Analysis
 tags=ibge, censo, brasil, municipios, renda, saneamento, domicilios, socioeconomico, processing
 icon=icon.png
 experimental=False
 deprecated=False
+server=False
+
+changelog=
+    0.1.0 - Initial release with municipal income and sanitation analyses for Brazil's 2022 Census, styled maps, and optional HTML reports.
