@@ -4,9 +4,10 @@ import re
 import glob
 import zipfile
 import tempfile
-import urllib.request
-from urllib.parse import urljoin, unquote
+from urllib.parse import unquote, urljoin, urlsplit
 import pandas as pd
+
+from .rede_ibge import baixar_e_validar_zip, obter_dados_ibge, url_oficial_ibge
 
 from qgis.PyQt.QtCore import QCoreApplication, QVariant
 from qgis.PyQt.QtGui import QFont, QColor, QIcon, QPixmap, QPainter, QLinearGradient
@@ -234,10 +235,7 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterNumber(self.INPUT_CLASSES, self.tr("Número de Classes"), type=QgsProcessingParameterNumber.Integer, defaultValue=5, minValue=2, maxValue=12))
 
         param_cores = QgsProcessingParameterEnum(self.INPUT_COLOR_RAMP, self.tr("Escala de Cores"), options=[r for _, r in self.ESCALAS_CORES], defaultValue=0)
-        try:
-            param_cores.setMetadata({"widget_wrapper": {"icons": [self._criar_icone_gradiente(n) for n, _ in self.ESCALAS_CORES]}})
-        except Exception:
-            pass
+        param_cores.setMetadata({"widget_wrapper": {"icons": [self._criar_icone_gradiente(n) for n, _ in self.ESCALAS_CORES]}})
         self.addParameter(param_cores)
 
         self.addParameter(QgsProcessingParameterBoolean(self.INPUT_INVERTER_CORES, self.tr("Inverter escala de cores"), defaultValue=False))
@@ -251,20 +249,26 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
         e Parte 2 (água V00111, esgoto V00309/V00310, lixo V00397 e banheiro V00494).
         """
         base_url = "https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/Agregados_por_Municipio_xlsx/"
-        req = urllib.request.Request(base_url, headers={"User-Agent": "Mozilla/5.0 (QGIS Plugin Dados IBGE)"})
         try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                html_dir = resp.read().decode("utf-8", errors="ignore")
+            dados = obter_dados_ibge(base_url, 60, feedback)
+            if dados is None:
+                return []
+            html_dir = dados.decode("utf-8", errors="ignore")
 
             hrefs = re.findall(r'href\s*=\s*["\']([^"\']+\.zip)["\']', html_dir, re.IGNORECASE)
             partes = {1: [], 2: []}
             for h in hrefs:
-                nome_limpo = os.path.basename(unquote(h))
+                url = urljoin(base_url, h)
+                if not url_oficial_ibge(url):
+                    continue
+                nome_limpo = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+                if not re.fullmatch(r"[A-Za-z0-9_.-]+\.zip", nome_limpo, re.IGNORECASE):
+                    continue
                 nome_lower = nome_limpo.lower()
                 if "caracteristicas_domicilio1" in nome_lower:
-                    partes[1].append((urljoin(base_url, h), nome_limpo))
+                    partes[1].append((url, nome_limpo))
                 elif "caracteristicas_domicilio2" in nome_lower:
-                    partes[2].append((urljoin(base_url, h), nome_limpo))
+                    partes[2].append((url, nome_limpo))
 
             urls_selecionadas = []
             for p in (1, 2):
@@ -283,36 +287,12 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
                 feedback.pushInfo(f"Tabela identificada no servidor do IBGE: {nome_arq}")
 
             return urls_selecionadas
-        except Exception as e:
+        except (QgsProcessingException, ValueError) as e:
             feedback.pushWarning(f"Aviso ao listar diretório FTP ({str(e)}). Usando URLs diretas do IBGE...")
             return [
                 (urljoin(base_url, "Agregados_por_municipios_caracteristicas_domicilio1_BR_20261021.zip"), "Agregados_por_municipios_caracteristicas_domicilio1_BR_20261021.zip"),
                 (urljoin(base_url, "Agregados_por_municipios_caracteristicas_domicilio2_BR_20250417.zip"), "Agregados_por_municipios_caracteristicas_domicilio2_BR_20250417.zip"),
             ]
-
-    def baixar_e_validar_zip(self, url, destino, feedback):
-        nome_arq = os.path.basename(destino)
-        if os.path.exists(destino) and zipfile.is_zipfile(destino):
-            feedback.pushInfo(f"Reaproveitando ZIP em cache: {nome_arq}")
-            return
-
-        feedback.pushInfo(f"Baixando {nome_arq} do servidor do IBGE...")
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (QGIS Plugin Dados IBGE)"})
-        try:
-            with urllib.request.urlopen(req, timeout=180) as resposta:
-                if resposta.status != 200:
-                    raise QgsProcessingException(f"Falha HTTP {resposta.status} ao acessar {url}")
-                with open(destino, "wb") as f:
-                    f.write(resposta.read())
-        except Exception as e:
-            raise QgsProcessingException(f"Erro de conexão ao baixar {nome_arq}: {str(e)}")
-
-        if not zipfile.is_zipfile(destino):
-            if os.path.exists(destino):
-                os.remove(destino)
-            raise QgsProcessingException(f"O arquivo baixado ({nome_arq}) não é um ZIP válido.")
-
-        feedback.pushInfo(f"Download validado com sucesso: {nome_arq}")
 
     def _carregar_dataframe_domicilios(self, pasta_extraida, feedback):
         """
@@ -467,9 +447,11 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
         caminho_zip_shp = os.path.join(pasta_cache, nome_zip_shp)
 
         urls_dom = self._descobrir_urls_domicilios_ibge(feedback)
+        if feedback.isCanceled():
+            return {}
 
         feedback.setProgress(10)
-        self.baixar_e_validar_zip(url_shp, caminho_zip_shp, feedback)
+        baixar_e_validar_zip(url_shp, caminho_zip_shp, feedback, 180)
         if feedback.isCanceled():
             return {}
 
@@ -477,7 +459,7 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
         for idx_z, (url_dom, nome_zip_dom) in enumerate(urls_dom):
             feedback.setProgress(20 + idx_z * 10)
             caminho_z = os.path.join(pasta_cache, nome_zip_dom)
-            self.baixar_e_validar_zip(url_dom, caminho_z, feedback)
+            baixar_e_validar_zip(url_dom, caminho_z, feedback, 180)
             caminhos_zips_dom.append(caminho_z)
             if feedback.isCanceled():
                 return {}
@@ -564,7 +546,7 @@ class AnaliseSaneamentoIBGEAlgorithm(QgsProcessingAlgorithm):
 
         feedback.setProgress(80)
         total_feicoes = camada_shp.featureCount()
-        for idx, feat_orig in enumerate(camada_shp.getFeatures()):
+        for feat_orig in camada_shp.getFeatures():
             if feedback.isCanceled():
                 return {}
             cd_mun = str(feat_orig["CD_MUN"]).strip()

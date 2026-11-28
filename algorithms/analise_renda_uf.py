@@ -3,8 +3,9 @@ import os
 import math
 import zipfile
 import tempfile
-import urllib.request
 import pandas as pd
+
+from .rede_ibge import baixar_e_validar_zip
 
 from qgis.PyQt.QtCore import QCoreApplication, QVariant
 from qgis.PyQt.QtGui import QFont, QColor, QIcon, QPixmap, QPainter, QLinearGradient
@@ -263,39 +264,12 @@ class AnaliseCompletaRendaIBGEAlgorithm(QgsProcessingAlgorithm):
         self.addParameter(QgsProcessingParameterNumber(self.INPUT_CLASSES, self.tr("Número de Classes"), type=QgsProcessingParameterNumber.Integer, defaultValue=5, minValue=2, maxValue=12))
 
         param_cores = QgsProcessingParameterEnum(self.INPUT_COLOR_RAMP, self.tr("Escala de Cores"), options=[r for _, r in self.ESCALAS_CORES], defaultValue=0)
-        try:
-            param_cores.setMetadata({"widget_wrapper": {"icons": [self._criar_icone_gradiente(n) for n, _ in self.ESCALAS_CORES]}})
-        except Exception:
-            pass
+        param_cores.setMetadata({"widget_wrapper": {"icons": [self._criar_icone_gradiente(n) for n, _ in self.ESCALAS_CORES]}})
         self.addParameter(param_cores)
 
         self.addParameter(QgsProcessingParameterBoolean(self.INPUT_INVERTER_CORES, self.tr("Inverter escala de cores"), defaultValue=False))
         self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, self.tr("Camada de Municípios com Indicadores de Renda"), type=QgsProcessing.TypeVectorPolygon))
         self.addParameter(QgsProcessingParameterFileDestination(self.OUTPUT_HTML, self.tr("Relatório Estatístico (HTML)"), fileFilter="Arquivos HTML (*.html)", optional=True))
-
-    def baixar_e_validar_zip(self, url, destino, feedback):
-        nome_arq = os.path.basename(destino)
-        if os.path.exists(destino) and zipfile.is_zipfile(destino):
-            feedback.pushInfo(f"Reaproveitando ZIP em cache: {nome_arq}")
-            return
-
-        feedback.pushInfo(f"Baixando {nome_arq} do servidor do IBGE...")
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (QGIS Plugin Dados IBGE)"})
-        try:
-            with urllib.request.urlopen(req, timeout=120) as resposta:
-                if resposta.status != 200:
-                    raise QgsProcessingException(f"Falha HTTP {resposta.status} ao acessar {url}")
-                with open(destino, "wb") as f:
-                    f.write(resposta.read())
-        except Exception as e:
-            raise QgsProcessingException(f"Erro de conexão ao baixar {nome_arq}: {str(e)}")
-
-        if not zipfile.is_zipfile(destino):
-            if os.path.exists(destino):
-                os.remove(destino)
-            raise QgsProcessingException(f"O arquivo baixado ({nome_arq}) não é um ZIP válido.")
-
-        feedback.pushInfo(f"Download validado com sucesso: {nome_arq}")
 
     def gerar_relatorio_html(self, caminho_html, sigla_uf, nome_uf, df_analise, media_uf):
         total_mun = len(df_analise)
@@ -400,12 +374,12 @@ class AnaliseCompletaRendaIBGEAlgorithm(QgsProcessingAlgorithm):
         caminho_zip_excel = os.path.join(pasta_cache, nome_zip_excel)
 
         feedback.setProgress(10)
-        self.baixar_e_validar_zip(url_shp, caminho_zip_shp, feedback)
+        baixar_e_validar_zip(url_shp, caminho_zip_shp, feedback, 120)
         if feedback.isCanceled():
             return {}
 
         feedback.setProgress(25)
-        self.baixar_e_validar_zip(url_excel, caminho_zip_excel, feedback)
+        baixar_e_validar_zip(url_excel, caminho_zip_excel, feedback, 120)
         if feedback.isCanceled():
             return {}
 
@@ -489,7 +463,7 @@ class AnaliseCompletaRendaIBGEAlgorithm(QgsProcessingAlgorithm):
 
         feedback.setProgress(80)
         total_feicoes = camada_shp.featureCount()
-        for idx, feat_orig in enumerate(camada_shp.getFeatures()):
+        for feat_orig in camada_shp.getFeatures():
             if feedback.isCanceled():
                 return {}
             cd_mun = str(feat_orig["CD_MUN"]).strip()

@@ -4,3 +4,4 @@ __pycache__/provider.cpython-312.pyc
 algorithms/__pycache__/__init__.cpython-312.pyc
 algorithms/__pycache__/analise_renda_uf.cpython-312.pyc
 algorithms/__pycache__/analise_saneamento_uf.cpython-312.pyc
+algorithms/__pycache__/rede_ibge.cpython-312.pyc
